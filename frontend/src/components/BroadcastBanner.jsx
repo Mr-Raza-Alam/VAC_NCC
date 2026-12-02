@@ -40,26 +40,32 @@ const BroadcastBanner = () => {
 
   if (!shouldShow) return null;
 
+  const isHomePage = location.pathname === '/';
+
   return (
-    <div style={{
-      backgroundColor: '#fef3c7', // amber-50
-      color: '#92400e', // amber-900
-      padding: '12px 24px',
-      textAlign: 'center',
-      borderBottom: '2px solid #fcd34d', // amber-300
-      fontWeight: '600',
-      fontSize: '1rem',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: '12px',
-      zIndex: 49,
-      position: 'fixed',
-      top: '90px',
-      left: 0,
-      width: '100%',
-      boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
-    }}>
+    <div
+      className={isHomePage ? 'broadcast-banner-home' : undefined}
+      style={{
+        backgroundColor: '#fef3c7', // amber-50
+        color: '#92400e', // amber-900
+        padding: '12px 24px',
+        textAlign: 'center',
+        borderBottom: '2px solid #fcd34d', // amber-300
+        fontWeight: '600',
+        fontSize: '1rem',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '12px',
+        zIndex: isHomePage ? 45 : 49,
+        position: isHomePage ? 'relative' : 'fixed',
+        top: isHomePage ? 'auto' : '90px',
+        marginTop: isHomePage ? '90px' : 0,
+        left: isHomePage ? 'auto' : 0,
+        width: '100%',
+        boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+      }}
+    >
       <span style={{ fontSize: '1.2rem', flexShrink: 0 }}>📢</span>
       <span>{broadcast.message}</span>
     </div>

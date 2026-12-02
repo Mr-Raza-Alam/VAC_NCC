@@ -63,8 +63,8 @@ const LandingPage = () => {
     <div className="landing-page">
       {/* Sub-Navbar Matching Student-Gate Blue */}
       <div 
+        className="landing-sub-navbar"
         style={{
-          marginTop: '90px',
           backgroundColor: 'var(--accent-blue, #007bff)', // Matches Student-Gate button
           color: '#ffffff',
           boxShadow: '0 2px 8px rgba(0, 123, 255, 0.25)',
