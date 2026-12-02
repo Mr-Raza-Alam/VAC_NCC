@@ -3,7 +3,7 @@ import { useUI } from '../../context/UIContext';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange, tableData, handleTableDataChange, testSettings, onRefresh }) => {
+const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange, tableData, handleTableDataChange, handleSaveDraft, testSettings, onRefresh }) => {
   const { showFlash, showLoader, hideLoader } = useUI();
   const [filterLetter, setFilterLetter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -123,8 +123,12 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
           } else if (activeSubTab.startsWith('ca_')) {
               const caA = tableData[a.vac_rollNo]?.ca;
               const caB = tableData[b.vac_rollNo]?.ca;
-              scoreA = (caA?.ass && caA?.present) ? Number(caA.ass) + Number(caA.present) : 0;
-              scoreB = (caB?.ass && caB?.present) ? Number(caB.ass) + Number(caB.present) : 0;
+              const sumCA = (ca) => {
+                if (!ca) return 0;
+                return (Number(ca.att) || 0) + (Number(ca.ass) || 0) + (Number(ca.present) || 0);
+              };
+              scoreA = sumCA(caA);
+              scoreB = sumCA(caB);
           }
 
           if (scoreA < scoreB) return sortOrder === 'asc' ? -1 : 1;
@@ -246,9 +250,10 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
           {activeSubTab === 'practical_entry' && testStates.practical !== 'done' ? (
             <input 
               type="number" 
+              min="0"
               max="20" 
               placeholder="0-20" 
-              value={tableData[st.vac_rollNo]?.practical?.score || ''}
+              value={tableData[st.vac_rollNo]?.practical?.score !== undefined ? tableData[st.vac_rollNo].practical.score : ''}
               onChange={(e) => handleTableDataChange(st.vac_rollNo, 'practical', 'score', e.target.value)}
               disabled={tableData[st.vac_rollNo]?.practical?.att === 'A'}
               style={{ padding: '4px 8px', width: '70px', border: '1px solid #cbd5e1', borderRadius: '4px' }} 
@@ -269,7 +274,7 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
         <td style={{ padding: '12px 16px' }}>
           {activeSubTab === 'ca_entry' && testStates.ca !== 'done' ? (
             <input 
-              type="number" max="5" placeholder="/ 5" 
+              type="number" min="0" max="5" placeholder="/ 5" 
               value={tableData[st.vac_rollNo]?.ca?.att !== undefined ? tableData[st.vac_rollNo].ca.att : ''}
               onChange={(e) => handleTableDataChange(st.vac_rollNo, 'ca', 'att', e.target.value)}
               style={{ padding: '4px 8px', width: '60px', border: '1px solid #cbd5e1', borderRadius: '4px' }} 
@@ -279,7 +284,7 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
         <td style={{ padding: '12px 16px' }}>
           {activeSubTab === 'ca_entry' && testStates.ca !== 'done' ? (
             <input 
-              type="number" max="5" placeholder="/ 5" 
+              type="number" min="0" max="5" placeholder="/ 5" 
               value={tableData[st.vac_rollNo]?.ca?.ass !== undefined ? tableData[st.vac_rollNo].ca.ass : ''}
               onChange={(e) => handleTableDataChange(st.vac_rollNo, 'ca', 'ass', e.target.value)}
               style={{ padding: '4px 8px', width: '60px', border: '1px solid #cbd5e1', borderRadius: '4px' }} 
@@ -289,7 +294,7 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
         <td style={{ padding: '12px 16px' }}>
           {activeSubTab === 'ca_entry' && testStates.ca !== 'done' ? (
             <input 
-              type="number" max="5" placeholder="/ 5" 
+              type="number" min="0" max="5" placeholder="/ 5" 
               value={tableData[st.vac_rollNo]?.ca?.present !== undefined ? tableData[st.vac_rollNo].ca.present : ''}
               onChange={(e) => handleTableDataChange(st.vac_rollNo, 'ca', 'present', e.target.value)}
               style={{ padding: '4px 8px', width: '60px', border: '1px solid #cbd5e1', borderRadius: '4px' }} 
@@ -439,29 +444,44 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
            </div>
          )}
 
-         {/* Practical & CA Finalize Button */}
-         {(activeSubTab === 'practical_entry' || activeSubTab === 'ca_entry') && (
-           <div style={{ display: 'flex', gap: '10px' }}>
-             {activeSubTab === 'ca_entry' && (
-               <button 
-                 onClick={handleAutoCalculateCA}
-                 style={{ backgroundColor: '#8b5cf6', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                 title="Automatically calculates attendance marks out of 5 using Geofenced Class Records"
-               >
-                 ✨ Auto-Set Attendance Marks
-               </button>
-             )}
-             <button 
-               onClick={() => {
-                  const phase = activeSubTab === 'practical_entry' ? 'practical' : 'ca';
-                  handleTestStateChange(phase, 'done');
-               }} 
-               style={{ backgroundColor: '#16a34a', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-             >
-               ✔ Finalize Round
-             </button>
-           </div>
-         )}
+         {/* Practical & CA Draft + Finalize Buttons */}
+         {(activeSubTab === 'practical_entry' || activeSubTab === 'ca_entry') && (() => {
+           const phase = activeSubTab === 'practical_entry' ? 'practical' : 'ca';
+           const isDone = testStates[phase] === 'done';
+           return (
+             <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+               {!isDone && activeSubTab === 'ca_entry' && (
+                 <button 
+                   onClick={handleAutoCalculateCA}
+                   style={{ backgroundColor: '#8b5cf6', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                   title="Automatically calculates attendance marks out of 5 using Geofenced Class Records"
+                 >
+                   ✨ Auto-Set Attendance Marks
+                 </button>
+               )}
+               {!isDone && handleSaveDraft && (
+                 <button 
+                   onClick={() => handleSaveDraft(phase)}
+                   style={{ backgroundColor: '#0284c7', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                 >
+                   Save as Draft
+                 </button>
+               )}
+               {!isDone ? (
+                 <button 
+                   onClick={() => handleTestStateChange(phase, 'done')} 
+                   style={{ backgroundColor: '#16a34a', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
+                 >
+                   ✔ Finalize Round
+                 </button>
+               ) : (
+                 <span style={{ padding: '6px 16px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '4px', fontWeight: 'bold', border: '1px solid #bbf7d0' }}>
+                   Phase Completed
+                 </span>
+               )}
+             </div>
+           );
+         })()}
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>

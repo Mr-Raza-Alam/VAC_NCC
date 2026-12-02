@@ -72,20 +72,26 @@ exports.verifyAndFinalizePhase = async (req, res) => {
         // STRICT VERIFICATION: Ensure all present ('P') students have complete scores
         // AND ensure all students have an attendance explicitly marked
         for (const [rollNo, data] of Object.entries(tableData)) {
-            if (!data.att || data.att === '') {
-                return res.status(400).json({ message: `Student ${rollNo} has no attendance marked. Cannot finalize.` });
-            }
+            if (testType === 'ca') {
+                const isMissing = (val) => val === undefined || val === null || val === '';
+                if (isMissing(data.att)) {
+                    return res.status(400).json({ message: `Student ${rollNo} has no attendance marks entered. Cannot finalize.` });
+                }
+                if (isMissing(data.ass) || isMissing(data.present)) {
+                    return res.status(400).json({ message: `Student ${rollNo} is missing Assignment or Presentation marks. Cannot finalize.` });
+                }
+            } else {
+                if (!data.att || data.att === '') {
+                    return res.status(400).json({ message: `Student ${rollNo} has no attendance marked. Cannot finalize.` });
+                }
 
-            if (data.att === 'P') {
-                if (testType.startsWith('internal_')) {
-                    // System calculates internal CBT scores, so we don't rely on frontend tableData for verification.
-                } else if (testType === 'practical') {
-                    if (data.score === undefined || data.score === null || data.score === '') {
-                        return res.status(400).json({ message: `Student ${rollNo} is Present but missing a Practical score. Cannot finalize.` });
-                    }
-                } else if (testType === 'ca') {
-                    if (data.ass === undefined || data.ass === '' || data.present === undefined || data.present === '') {
-                        return res.status(400).json({ message: `Student ${rollNo} is Present but missing Assignment/Presentation scores. Cannot finalize.` });
+                if (data.att === 'P') {
+                    if (testType.startsWith('internal_')) {
+                        // System calculates internal CBT scores, so we don't rely on frontend tableData for verification.
+                    } else if (testType === 'practical') {
+                        if (data.score === undefined || data.score === null || data.score === '') {
+                            return res.status(400).json({ message: `Student ${rollNo} is Present but missing a Practical score. Cannot finalize.` });
+                        }
                     }
                 }
             }
@@ -131,11 +137,9 @@ exports.verifyAndFinalizePhase = async (req, res) => {
                 await ContinuousAssessment.findOneAndUpdate(
                     { student: student._id },
                     { 
-                        attendance: data.att === 'P' ? 1 : 0, // Wait, CA schema is numerical for attendance? The model says attendance: Number. But frontend sends 'P' or 'A'. We will store 'P'/'A' on frontend logic? 
-                        // Ah, wait. Frontend sends data.att (P/A) and data.present (number 0-5). Let's use data.present!
-                        attendance: Number(data.present) || 0,
+                        attendance: Number(data.att) || 0,
                         assignment: Number(data.ass) || 0,
-                        presentation: 0 // Frontend doesn't seem to have presentation field currently, keeping it 0
+                        presentation: Number(data.present) || 0
                     },
                     { upsert: true, new: true }
                 );
@@ -489,5 +493,76 @@ exports.getTransparencyReport = async (req, res) => {
         res.status(200).json(formattedData);
     } catch (err) {
         res.status(500).json({ message: "Server error generating transparency report", error: err.message });
+    }
+};
+
+exports.saveDraft = async (req, res) => {
+    try {
+        const { testType, tableData } = req.body;
+        if (testType !== 'practical' && testType !== 'ca') {
+            return res.status(400).json({ message: "Draft saving is only supported for Practical and CA entry tables." });
+        }
+        if (!tableData || Object.keys(tableData).length === 0) {
+            return res.status(400).json({ message: "No draft data provided." });
+        }
+
+        const rollNos = Object.keys(tableData);
+        const students = await VacStudent.find({ vac_rollNo: { $in: rollNos } }).select('_id vac_rollNo').lean();
+        const studentMap = new Map(students.map(s => [s.vac_rollNo, s._id]));
+
+        const ops = [];
+        for (const [rollNo, data] of Object.entries(tableData)) {
+            const studentId = studentMap.get(rollNo);
+            if (!studentId || !data) continue;
+
+            if (testType === 'practical') {
+                const update = {};
+                if (data.att !== undefined) update.attendance = data.att;
+                if (data.score !== undefined && data.score !== null && data.score !== '') {
+                    update.score = Number(data.score) || 0;
+                }
+                if (Object.keys(update).length > 0) {
+                    ops.push({
+                        updateOne: {
+                            filter: { student: studentId },
+                            update: { $set: update },
+                            upsert: true
+                        }
+                    });
+                }
+            } else if (testType === 'ca') {
+                const update = {};
+                if (data.att !== undefined && data.att !== null && data.att !== '') {
+                    update.attendance = Number(data.att) || 0;
+                }
+                if (data.ass !== undefined && data.ass !== null && data.ass !== '') {
+                    update.assignment = Number(data.ass) || 0;
+                }
+                if (data.present !== undefined && data.present !== null && data.present !== '') {
+                    update.presentation = Number(data.present) || 0;
+                }
+                if (Object.keys(update).length > 0) {
+                    ops.push({
+                        updateOne: {
+                            filter: { student: studentId },
+                            update: { $set: update },
+                            upsert: true
+                        }
+                    });
+                }
+            }
+        }
+
+        if (ops.length > 0) {
+            if (testType === 'practical') {
+                await PracticalRecord.bulkWrite(ops);
+            } else {
+                await ContinuousAssessment.bulkWrite(ops);
+            }
+        }
+
+        res.status(200).json({ message: "Draft saved successfully.", updatedCount: ops.length });
+    } catch (err) {
+        res.status(500).json({ message: "Server error saving draft", error: err.message });
     }
 };

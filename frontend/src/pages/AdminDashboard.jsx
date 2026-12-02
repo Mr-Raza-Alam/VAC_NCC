@@ -112,13 +112,13 @@ const AdminDashboard = () => {
 
   // Live polling for Test Section (auto-syncs student CBT submissions live every 5s)
   useEffect(() => {
-    if (activeSection === 'test') {
+    if (activeSection === 'test' && activeSubTab.startsWith('internal_')) {
       const interval = setInterval(() => {
         fetchLiveData();
       }, 5000);
       return () => clearInterval(interval);
     }
-  }, [activeSection]);
+  }, [activeSection, activeSubTab]);
 
   const getSetting = (type) => testSettings.find(s => s.testType === type) || {};
 
@@ -310,6 +310,37 @@ const AdminDashboard = () => {
     }).catch(err => console.error("Failed to sync live data", err));
   };
 
+  const handleSaveDraft = async (phase) => {
+    showLoader();
+    try {
+      const draftData = {};
+      students.forEach(st => {
+        const stData = tableData[st.vac_rollNo]?.[phase];
+        if (stData) {
+          draftData[st.vac_rollNo] = stData;
+        }
+      });
+
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/test-management/save-draft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ testType: phase, tableData: draftData })
+      });
+
+      const result = await response.json();
+      if (response.ok) {
+        await fetchLiveData();
+        showFlash(`${phase.toUpperCase()} draft saved! All entries are safely stored.`, "success");
+      } else {
+        showFlash(result.message || "Failed to save draft.", "error");
+      }
+    } catch (err) {
+      showFlash("Server error while saving draft.", "error");
+    } finally {
+      hideLoader();
+    }
+  };
+
   const renderContent = () => {
     if (activeSubTab === 'home') {
       return (
@@ -337,6 +368,7 @@ const AdminDashboard = () => {
                 handleTestStateChange={handleTestStateChange}
                 tableData={tableData}
                 handleTableDataChange={handleTableDataChange}
+                handleSaveDraft={handleSaveDraft}
                 testSettings={testSettings}
                 onRefresh={fetchLiveData}
               />;
