@@ -8,6 +8,7 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
   const [filterLetter, setFilterLetter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortOrder, setSortOrder] = useState(null);
+  const [isActionMenuOpen, setIsActionMenuOpen] = useState(false);
 
   const handleAutoCalculateCA = async () => {
     if (!window.confirm("Are you sure you want to auto-calculate CA Attendance marks based on Class Schedules? This will overwrite the 'Att.' column for all students.")) return;
@@ -138,7 +139,7 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
   }
 
   const renderFilterDropdown = () => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
       <label style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 'bold' }}>Filter Name:</label>
       <select 
         value={filterLetter} 
@@ -155,7 +156,7 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
         placeholder="Search by Name or Roll No." 
         value={searchTerm} 
         onChange={e => setSearchTerm(e.target.value)} 
-        style={{ padding: '6px 12px', border: '1px solid #cbd5e1', borderRadius: '4px', width: '250px', marginLeft: '10px' }} 
+        style={{ padding: '6px 12px', border: '1px solid #cbd5e1', borderRadius: '4px', width: '190px', maxWidth: '100%' }} 
       />
     </div>
   );
@@ -337,10 +338,75 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
   }
   const absentCount = students.length - presentCount;
 
+  const actionItems = [];
+  let statusBadge = null;
+
+  if (onRefresh) {
+    actionItems.push({ label: 'Sync Live Data', onClick: onRefresh, color: '#1e3a8a' });
+  }
+
+  if (activeSubTab.endsWith('_entry') && activeSubTab.startsWith('internal_')) {
+    const phaseKey = activeSubTab.match(/internal_[123]/)[0];
+    const currentState = testStates[phaseKey];
+    if (currentState === 'pending') {
+      actionItems.push(
+        {
+          label: 'Mark All Absent (A)',
+          onClick: () => {
+            students.forEach(st => handleTableDataChange(st.vac_rollNo, phaseKey, 'att', 'A'));
+            showFlash("All students marked Absent (A)!", "info");
+          },
+          color: '#b45309'
+        },
+        { label: 'Activate Test', onClick: () => handleTestStateChange(phaseKey, 'active'), color: '#2563eb' },
+        { label: 'Cancel Test', onClick: () => handleTestStateChange(phaseKey, 'canceled'), color: '#dc2626' }
+      );
+    } else if (currentState === 'active') {
+      statusBadge = (
+        <span style={{ padding: '6px 14px', backgroundColor: '#fffbeb', color: '#b45309', borderRadius: '6px', fontWeight: 'bold', border: '1px solid #fde68a', fontSize: '0.85rem' }}>
+          Test in Progress...
+        </span>
+      );
+      actionItems.push({ label: 'Force Ready', onClick: () => handleTestStateChange(phaseKey, 'ready_to_finalize'), color: '#475569' });
+    } else if (currentState === 'ready_to_finalize') {
+      actionItems.push({ label: 'Finalize Round', onClick: () => handleTestStateChange(phaseKey, 'done'), color: '#16a34a' });
+    } else if (currentState === 'done') {
+      statusBadge = (
+        <span style={{ padding: '6px 14px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '6px', fontWeight: 'bold', border: '1px solid #bbf7d0', fontSize: '0.85rem' }}>
+          Phase Completed
+        </span>
+      );
+    }
+  } else if (activeSubTab.endsWith('_result') && activeSubTab.startsWith('internal_')) {
+    const phaseKey = activeSubTab.match(/internal_[123]/)[0];
+    actionItems.push(
+      { label: 'Export CSV', onClick: () => downloadTransparencyReport(phaseKey, 'csv'), color: '#15803d' },
+      { label: 'Export PDF', onClick: () => downloadTransparencyReport(phaseKey, 'pdf'), color: '#dc2626' }
+    );
+  } else if (activeSubTab === 'practical_entry' || activeSubTab === 'ca_entry') {
+    const phase = activeSubTab === 'practical_entry' ? 'practical' : 'ca';
+    const isDone = testStates[phase] === 'done';
+    if (isDone) {
+      statusBadge = (
+        <span style={{ padding: '6px 14px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '6px', fontWeight: 'bold', border: '1px solid #bbf7d0', fontSize: '0.85rem' }}>
+          Phase Completed
+        </span>
+      );
+    } else {
+      if (activeSubTab === 'ca_entry') {
+        actionItems.push({ label: 'Auto-Set Attendance Marks', onClick: handleAutoCalculateCA, color: '#6d28d9' });
+      }
+      if (handleSaveDraft) {
+        actionItems.push({ label: 'Save as Draft', onClick: () => handleSaveDraft(phase), color: '#0284c7' });
+      }
+      actionItems.push({ label: 'Finalize Round', onClick: () => handleTestStateChange(phase, 'done'), color: '#16a34a' });
+    }
+  }
+
   return (
     <div style={{ overflowX: 'auto', backgroundColor: 'white', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-      <div style={{ padding: '16px 24px', backgroundColor: '#eef2ff', borderBottom: '1px solid #c7d2fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-         <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+      <div style={{ padding: '16px 20px', backgroundColor: '#eef2ff', borderBottom: '1px solid #c7d2fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
            <div style={{ display: 'flex', flexDirection: 'column' }}>
              <span style={{ fontWeight: 'bold', color: '#1e3a8a', textTransform: 'capitalize', fontSize: '1.1rem' }}>
                {activeSubTab.replace(/_/g, ' ')}
@@ -350,138 +416,46 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
              </span>
            </div>
            {renderFilterDropdown()}
-           {onRefresh && (
-             <button 
-               onClick={onRefresh} 
-               style={{ 
-                 backgroundColor: '#ffffff', 
-                 color: '#1e3a8a', 
-                 border: '1px solid #cbd5e1', 
-                 borderRadius: '6px', 
-                 padding: '6px 12px', 
-                 cursor: 'pointer', 
-                 fontSize: '0.85rem', 
-                 fontWeight: '600',
-                 display: 'flex',
-                 alignItems: 'center',
-                 gap: '6px',
-                 boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-               }}
-               title="Sync latest CBT test submissions from database"
+         </div>
+
+         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+           {statusBadge}
+           {actionItems.length === 1 && (
+             <button
+               onClick={actionItems[0].onClick}
+               style={{ backgroundColor: '#1e3a8a', color: 'white', border: 'none', borderRadius: '6px', padding: '8px 14px', cursor: 'pointer', fontSize: '0.86rem', fontWeight: 'bold' }}
              >
-               🔄 Sync Live Data
+               {actionItems[0].label}
              </button>
            )}
-         </div>
-         
-         {activeSubTab.endsWith('_entry') && activeSubTab.startsWith('internal_') && (
-           <div style={{ display: 'flex', gap: '10px' }}>
-             {(() => {
-               const phaseKey = activeSubTab.match(/internal_[123]/)[0];
-               const currentState = testStates[phaseKey];
-               return (
-                 <>
-                   {currentState === 'pending' && (
-                     <div style={{ display: 'flex', gap: '10px' }}>
-                       <button 
-                         onClick={() => {
-                           students.forEach(st => handleTableDataChange(st.vac_rollNo, phaseKey, 'att', 'P'));
-                           showFlash("All students marked Present (P)!", "success");
-                         }} 
-                         style={{ backgroundColor: '#10b981', color: 'white', padding: '6px 14px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                         title="Quickly mark all students as Present"
-                       >
-                         ✔ Mark All P
-                       </button>
-                       <button onClick={() => handleTestStateChange(phaseKey, 'active')} style={{ backgroundColor: '#2563eb', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
-                         ▶ Activate Test
-                       </button>
-                       <button onClick={() => handleTestStateChange(phaseKey, 'canceled')} style={{ backgroundColor: '#ef4444', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
-                         ✖ Cancel Test
-                       </button>
-                     </div>
-                   )}
-                   {currentState === 'active' && (
-                     <>
-                       <span style={{ padding: '6px 16px', backgroundColor: '#fffbeb', color: '#b45309', borderRadius: '4px', fontWeight: 'bold', border: '1px solid #fde68a' }}>
-                         Test in Progress...
-                       </span>
-                       <button onClick={() => handleTestStateChange(phaseKey, 'ready_to_finalize')} style={{ backgroundColor: '#475569', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
-                         [Dev: Force Ready]
-                       </button>
-                     </>
-                   )}
-                   {currentState === 'ready_to_finalize' && (
-                     <button onClick={() => handleTestStateChange(phaseKey, 'done')} style={{ backgroundColor: '#16a34a', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
-                       ✔ Finalize Round
+           {actionItems.length > 1 && (
+             <div style={{ position: 'relative' }}>
+               <button
+                 onClick={() => setIsActionMenuOpen(prev => !prev)}
+                 style={{ backgroundColor: '#1e3a8a', color: 'white', border: 'none', borderRadius: '6px', padding: '8px 16px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+               >
+                 Action <span style={{ fontSize: '0.7rem' }}>▼</span>
+               </button>
+               {isActionMenuOpen && (
+                 <div style={{ position: 'absolute', right: 0, top: '110%', backgroundColor: 'white', border: '1px solid #cbd5e1', borderRadius: '8px', boxShadow: '0 10px 25px rgba(0,0,0,0.12)', minWidth: '220px', zIndex: 60, overflow: 'hidden' }}>
+                   {actionItems.map((item, idx) => (
+                     <button
+                       key={item.label}
+                       onClick={() => { setIsActionMenuOpen(false); item.onClick(); }}
+                       style={{
+                         ...actionDropdownItemStyle,
+                         color: item.color || '#1e293b',
+                         borderBottom: idx === actionItems.length - 1 ? 'none' : '1px solid #f1f5f9'
+                       }}
+                     >
+                       {item.label}
                      </button>
-                   )}
-                   {currentState === 'done' && (
-                     <span style={{ padding: '6px 16px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '4px', fontWeight: 'bold', border: '1px solid #bbf7d0' }}>
-                       Phase Completed
-                     </span>
-                   )}
-                 </>
-               );
-             })()}
-           </div>
-         )}
-
-         {activeSubTab.endsWith('_result') && activeSubTab.startsWith('internal_') && (
-           <div style={{ display: 'flex', gap: '8px' }}>
-             <button 
-               onClick={() => downloadTransparencyReport(activeSubTab.match(/internal_[123]/)[0], 'csv')} 
-               style={{ backgroundColor: '#10b981', color: 'white', border: 'none', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 'bold' }}
-             >
-               CSV
-             </button>
-             <button 
-               onClick={() => downloadTransparencyReport(activeSubTab.match(/internal_[123]/)[0], 'pdf')} 
-               style={{ backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 'bold' }}
-             >
-               PDF
-             </button>
-           </div>
-         )}
-
-         {/* Practical & CA Draft + Finalize Buttons */}
-         {(activeSubTab === 'practical_entry' || activeSubTab === 'ca_entry') && (() => {
-           const phase = activeSubTab === 'practical_entry' ? 'practical' : 'ca';
-           const isDone = testStates[phase] === 'done';
-           return (
-             <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-               {!isDone && activeSubTab === 'ca_entry' && (
-                 <button 
-                   onClick={handleAutoCalculateCA}
-                   style={{ backgroundColor: '#8b5cf6', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                   title="Automatically calculates attendance marks out of 5 using Geofenced Class Records"
-                 >
-                   ✨ Auto-Set Attendance Marks
-                 </button>
-               )}
-               {!isDone && handleSaveDraft && (
-                 <button 
-                   onClick={() => handleSaveDraft(phase)}
-                   style={{ backgroundColor: '#0284c7', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                 >
-                   Save as Draft
-                 </button>
-               )}
-               {!isDone ? (
-                 <button 
-                   onClick={() => handleTestStateChange(phase, 'done')} 
-                   style={{ backgroundColor: '#16a34a', color: 'white', padding: '6px 16px', border: 'none', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}
-                 >
-                   ✔ Finalize Round
-                 </button>
-               ) : (
-                 <span style={{ padding: '6px 16px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '4px', fontWeight: 'bold', border: '1px solid #bbf7d0' }}>
-                   Phase Completed
-                 </span>
+                   ))}
+                 </div>
                )}
              </div>
-           );
-         })()}
+           )}
+         </div>
       </div>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
@@ -538,6 +512,18 @@ const TestSection = ({ students, activeSubTab, testStates, handleTestStateChange
       </table>
     </div>
   );
+};
+
+const actionDropdownItemStyle = {
+  display: 'block',
+  width: '100%',
+  textAlign: 'left',
+  padding: '10px 16px',
+  backgroundColor: 'white',
+  border: 'none',
+  fontSize: '0.88rem',
+  fontWeight: '600',
+  cursor: 'pointer'
 };
 
 export default TestSection;

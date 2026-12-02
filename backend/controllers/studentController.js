@@ -5,6 +5,7 @@ const ContinuousAssessment = require('../models/ContinuousAssessment');
 const MasterRecord = require('../models/MasterRecord');
 const Question = require('../models/Question');
 const TestSettings = require('../models/TestSettings');
+const SystemSettings = require('../models/SystemSettings');
 
 exports.getStudentProfile = async (req, res) => {
     try {
@@ -53,6 +54,95 @@ exports.getStudentDashboardScores = async (req, res) => {
         const practical = await PracticalRecord.findOne({ student: studentId });
         const ca = await ContinuousAssessment.findOne({ student: studentId });
         const master = await MasterRecord.findOne({ vac_rollNo: req.user.vac_rollNo });
+        const sysSettings = await SystemSettings.findOne({ identifier: 'global' }).lean();
+
+        let finalResultSummary = null;
+        if (sysSettings && sysSettings.finalResultsPublished) {
+            const cutoff = sysSettings.finalResultCutoff !== undefined ? sysSettings.finalResultCutoff : 20;
+            const [allStudents, allInternals, allPracticals, allCas, currentStudent] = await Promise.all([
+                VacStudent.find({}, '_id vac_rollNo').lean(),
+                InternalTestRecord.find({ testType: { $in: ['Int-1', 'Int-2', 'Int-3'] } }).lean(),
+                PracticalRecord.find({}).lean(),
+                ContinuousAssessment.find({}).lean(),
+                VacStudent.findById(studentId).select('hasSeenFinalResultPopup').lean()
+            ]);
+
+            const intMap = {};
+            allInternals.forEach(r => {
+                const sid = r.student.toString();
+                if (!intMap[sid]) intMap[sid] = {};
+                intMap[sid][r.testType] = r;
+            });
+            const pracMap = {};
+            allPracticals.forEach(r => { pracMap[r.student.toString()] = r; });
+            const caMap = {};
+            allCas.forEach(r => { caMap[r.student.toString()] = r; });
+
+            const computedList = allStudents.map(st => {
+                const sid = st._id.toString();
+                const iRecs = intMap[sid] || {};
+                const s1 = (iRecs['Int-1'] && iRecs['Int-1'].attendance === 'P') ? (iRecs['Int-1'].score || 0) : 0;
+                const s2 = (iRecs['Int-2'] && iRecs['Int-2'].attendance === 'P') ? (iRecs['Int-2'].score || 0) : 0;
+                const s3 = (iRecs['Int-3'] && iRecs['Int-3'].attendance === 'P') ? (iRecs['Int-3'].score || 0) : 0;
+                const top2 = [s1, s2, s3].sort((a, b) => b - a);
+                const intScore = (top2[0] + top2[1]) / 2;
+                const allInternalsSum = s1 + s2 + s3;
+
+                const cRec = caMap[sid];
+                const caScore = cRec ? (cRec.assignment || 0) + (cRec.attendance || 0) + (cRec.presentation || 0) : 0;
+                const caAttendance = cRec ? (cRec.attendance || 0) : 0;
+
+                const pRec = pracMap[sid];
+                const pracScore = (pRec && pRec.attendance === 'P') ? (pRec.score || 0) : 0;
+
+                const total = intScore + caScore + pracScore;
+                return {
+                    sid,
+                    vac_rollNo: st.vac_rollNo || '',
+                    intScore,
+                    allInternalsSum,
+                    caScore,
+                    caAttendance,
+                    pracScore,
+                    total
+                };
+            });
+
+            // Only qualified students (>= cutoff) are ranked for Topper / 1st Runner-Up / 2nd Runner-Up
+            const qualifiedRanked = computedList
+                .filter(item => item.total >= cutoff)
+                .sort((a, b) => {
+                    if (b.total !== a.total) return b.total - a.total;
+                    if (b.allInternalsSum !== a.allInternalsSum) return b.allInternalsSum - a.allInternalsSum;
+                    if (b.pracScore !== a.pracScore) return b.pracScore - a.pracScore;
+                    if (b.caAttendance !== a.caAttendance) return b.caAttendance - a.caAttendance;
+                    return a.vac_rollNo.localeCompare(b.vac_rollNo);
+                });
+
+            const myEntry = computedList.find(item => item.sid === studentId.toString());
+            const rankIdx = qualifiedRanked.findIndex(item => item.sid === studentId.toString());
+            const isQualified = myEntry ? myEntry.total >= cutoff : false;
+
+            let category = 'Needs Improvement';
+            if (isQualified) {
+                if (rankIdx === 0) category = 'Topper';
+                else if (rankIdx === 1) category = '1st Runner-Up';
+                else if (rankIdx === 2) category = '2nd Runner-Up';
+                else category = 'Qualified';
+            }
+
+            finalResultSummary = myEntry ? {
+                intScore: myEntry.intScore,
+                caScore: myEntry.caScore,
+                pracScore: myEntry.pracScore,
+                total: myEntry.total,
+                cutoff,
+                status: isQualified ? 'Qualified' : 'Needs Improvement',
+                category,
+                rank: rankIdx >= 0 ? rankIdx + 1 : null,
+                hasSeenPopup: !!(currentStudent && currentStudent.hasSeenFinalResultPopup)
+            } : null;
+        }
 
         // Structure the response based on the dashboard tabs we designed
         const dashboardData = {
@@ -73,7 +163,8 @@ exports.getStudentDashboardScores = async (req, res) => {
                 totalMarks: master.totalMarks,
                 grade: master.finalGrade,
                 result: master.result
-            } : null
+            } : null,
+            finalResultSummary
         };
 
         res.status(200).json(dashboardData);
@@ -233,5 +324,14 @@ exports.getTestResultDetails = async (req, res) => {
     } catch (err) {
         console.error("Result Details Error:", err);
         res.status(500).json({ message: "Server error fetching result details." });
+    }
+};
+
+exports.markFinalPopupSeen = async (req, res) => {
+    try {
+        await VacStudent.findByIdAndUpdate(req.user.id, { $set: { hasSeenFinalResultPopup: true } });
+        res.status(200).json({ message: "Popup marked as seen." });
+    } catch (err) {
+        res.status(500).json({ message: "Server error updating popup status." });
     }
 };

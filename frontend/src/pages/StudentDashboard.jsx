@@ -10,6 +10,8 @@ import IdCardModal from '../components/student/modals/IdCardModal';
 import NotesModal from '../components/student/modals/NotesModal';
 import SupportModal from '../components/student/modals/SupportModal';
 import ResultModal from '../components/student/modals/ResultModal';
+import FinalScoreCardModal from '../components/student/modals/FinalScoreCardModal';
+import FinalResultPopup from '../components/student/modals/FinalResultPopup';
 
 const StudentDashboard = () => {
   const navigate = useNavigate();
@@ -62,6 +64,8 @@ const StudentDashboard = () => {
   
   const [showResultModal, setShowResultModal] = useState(false);
   const [resultTestType, setResultTestType] = useState(null);
+  const [showFinalScoreModal, setShowFinalScoreModal] = useState(false);
+  const [showFinalPopup, setShowFinalPopup] = useState(false);
 
   const fetchStudentData = async () => {
     const token = localStorage.getItem('studentToken');
@@ -94,10 +98,37 @@ const StudentDashboard = () => {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         const scoresData = await scoresRes.json();
-        if (scoresRes.ok) setScores(scoresData);
+        if (scoresRes.ok) {
+          setScores(scoresData);
+          if (scoresData.finalResultSummary && !scoresData.finalResultSummary.hasSeenPopup) {
+            setShowFinalPopup(true);
+          }
+        }
       }
     } catch (error) {
       console.error("Failed to fetch student data");
+    }
+  };
+
+  const dismissFinalPopup = async (openScoreCard = false) => {
+    setShowFinalPopup(false);
+    setScores(prev => prev && prev.finalResultSummary ? {
+      ...prev,
+      finalResultSummary: { ...prev.finalResultSummary, hasSeenPopup: true }
+    } : prev);
+    if (openScoreCard) {
+      setShowFinalScoreModal(true);
+    }
+    try {
+      const token = localStorage.getItem('studentToken');
+      if (token) {
+        await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/student/mark-final-popup-seen`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+      }
+    } catch (err) {
+      console.error("Failed to mark final popup seen", err);
     }
   };
 
@@ -312,6 +343,14 @@ const StudentDashboard = () => {
             <div style={{ position: 'absolute', top: '120%', right: 0, backgroundColor: 'white', borderRadius: '12px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', minWidth: '220px', border: '1px solid #e2e8f0', zIndex: 100, overflow: 'hidden' }}>
               <div style={menuItemStyle} onClick={() => { setShowProfileMenu(false); showFlash("Overview clicked", "info"); }}>Overview</div>
               <div style={menuItemStyle} onClick={() => { setShowProfileMenu(false); setShowIdModal(true); }}>Profile (ID Card)</div>
+              <div style={menuItemStyle} onClick={() => {
+                setShowProfileMenu(false);
+                if (scores?.finalResultSummary) {
+                  setShowFinalScoreModal(true);
+                } else {
+                  showFlash("Final Results have not been published by Admin yet.", "info");
+                }
+              }}>Final Score Card</div>
               <div style={menuItemStyle} onClick={() => { 
                 setShowProfileMenu(false); 
                 if (syllabusUrl) window.open(syllabusUrl, '_blank'); 
@@ -442,6 +481,18 @@ const StudentDashboard = () => {
       {showNotesModal && <NotesModal settings={systemSettingsData} onClose={() => setShowNotesModal(false)} />}
       {showSupportModal && <SupportModal onClose={() => setShowSupportModal(false)} />}
       <ResultModal isOpen={showResultModal} onClose={() => setShowResultModal(false)} testType={resultTestType} />
+      <FinalScoreCardModal
+        isOpen={showFinalScoreModal}
+        onClose={() => setShowFinalScoreModal(false)}
+        studentData={fullStudentData}
+        summary={scores?.finalResultSummary}
+      />
+      <FinalResultPopup
+        isOpen={showFinalPopup}
+        summary={scores?.finalResultSummary}
+        onClose={() => dismissFinalPopup(false)}
+        onViewScoreCard={() => dismissFinalPopup(true)}
+      />
 
     </div>
   );

@@ -1,4 +1,5 @@
 const TestSettings = require('../models/TestSettings');
+const SystemSettings = require('../models/SystemSettings');
 const Question = require('../models/Question');
 const VacStudent = require('../models/VacStudent');
 const InternalTestRecord = require('../models/InternalTestRecord');
@@ -564,5 +565,29 @@ exports.saveDraft = async (req, res) => {
         res.status(200).json({ message: "Draft saved successfully.", updatedCount: ops.length });
     } catch (err) {
         res.status(500).json({ message: "Server error saving draft", error: err.message });
+    }
+};
+
+exports.publishFinalResults = async (req, res) => {
+    try {
+        const { cutoff } = req.body;
+        const numericCutoff = (cutoff !== undefined && cutoff !== null && cutoff !== '') ? Number(cutoff) : 20;
+        if (Number.isNaN(numericCutoff) || numericCutoff < 0 || numericCutoff > 50) {
+            return res.status(400).json({ message: "Please provide a valid cut-off mark between 0 and 50." });
+        }
+
+        const settings = await SystemSettings.findOneAndUpdate(
+            { identifier: 'global' },
+            { $set: { finalResultsPublished: true, finalResultCutoff: numericCutoff } },
+            { upsert: true, new: true }
+        );
+
+        res.status(200).json({
+            message: `Final Results published successfully (Cut-off: ${numericCutoff})!`,
+            finalResultsPublished: settings.finalResultsPublished,
+            finalResultCutoff: settings.finalResultCutoff
+        });
+    } catch (err) {
+        res.status(500).json({ message: "Server error publishing final results", error: err.message });
     }
 };

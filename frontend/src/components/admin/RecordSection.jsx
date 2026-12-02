@@ -10,6 +10,9 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [cutoffScore, setCutoffScore] = useState('');
   const [appliedCutoff, setAppliedCutoff] = useState(null);
+  const [finalResultsPublished, setFinalResultsPublished] = useState(false);
+  const [openActionMenu, setOpenActionMenu] = useState(null);
+  const [showVacUpdateModal, setShowVacUpdateModal] = useState(false);
   const [sortOrder, setSortOrder] = useState(null);
 
   // Edit/Delete Modal States
@@ -26,10 +29,20 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
         const fetchMasterData = async () => {
             showLoader();
             try {
-                const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/test-management/master-results`);
-                if (response.ok) {
-                    const data = await response.json();
+                const [masterRes, settingsRes] = await Promise.all([
+                    fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/test-management/master-results`),
+                    fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/settings`)
+                ]);
+                if (masterRes.ok) {
+                    const data = await masterRes.json();
                     setMasterData(data);
+                }
+                if (settingsRes.ok) {
+                    const sData = await settingsRes.json();
+                    setFinalResultsPublished(!!sData.finalResultsPublished);
+                    if (sData.finalResultsPublished && sData.finalResultCutoff !== undefined) {
+                        setCutoffScore(String(sData.finalResultCutoff));
+                    }
                 }
             } catch (err) {
                 console.error(err);
@@ -41,6 +54,41 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
         fetchMasterData();
     }
   }, [activeSubTab]);
+
+  const handlePublishFinalResults = async () => {
+    const cutoffToPublish = appliedCutoff !== null
+      ? appliedCutoff
+      : (cutoffScore !== '' ? Number(cutoffScore) : null);
+
+    if (cutoffToPublish === null || Number.isNaN(cutoffToPublish)) {
+      return showFlash("Please enter a Cut-off mark before publishing final results.", "error");
+    }
+
+    if (!window.confirm(`Publish Final Results to all students with a Cut-off of ${cutoffToPublish} / 50?`)) {
+      return;
+    }
+
+    showLoader();
+    try {
+      const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/test-management/publish-final-results`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cutoff: cutoffToPublish })
+      });
+      const result = await response.json();
+      if (response.ok) {
+        setFinalResultsPublished(true);
+        setAppliedCutoff(cutoffToPublish);
+        showFlash(result.message || "Final Results published successfully!", "success");
+      } else {
+        showFlash(result.message || "Failed to publish final results.", "error");
+      }
+    } catch (err) {
+      showFlash("Server error publishing final results.", "error");
+    } finally {
+      hideLoader();
+    }
+  };
 
   const handleVacUpload = async () => {
     if (!vacFile) return showFlash("Please select a CSV or Excel file first!", "error");
@@ -264,7 +312,7 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
   }
 
   const renderFilterAndSearch = () => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         <label style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 'bold' }}>Filter:</label>
         <select 
@@ -283,7 +331,7 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
         placeholder="Search Name or Roll No..." 
         value={searchTerm}
         onChange={(e) => setSearchTerm(e.target.value)}
-        style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: '4px', width: '200px' }}
+        style={{ padding: '6px 10px', border: '1px solid #cbd5e1', borderRadius: '4px', width: '190px', maxWidth: '100%' }}
       />
     </div>
   );
@@ -320,29 +368,49 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
           </div>
         ) : (
           <div style={{ overflowX: 'auto', backgroundColor: 'white', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ padding: '16px 24px', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+            <div style={{ padding: '16px 20px', backgroundColor: '#f8fafc', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <h3 style={{ margin: 0, color: '#1e293b', fontSize: '1.1rem' }}>Raw Student Records</h3>
                   <span style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '2px', fontWeight: '500' }}>Total Students: {students.length} | Showing: {filteredStudents.length}</span>
                 </div>
                 {renderFilterAndSearch()}
-                <button 
-                  onClick={() => setIsManualAdding(true)} 
-                  style={{ backgroundColor: '#4f46e5', color: 'white', border: 'none', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 'bold' }}
-                >
-                  ➕ Add Student Manually
-                </button>
               </div>
-              <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-                {renderExportButtons("VAC_Student_Records_Complete")}
-                <div style={{ width: '1px', height: '24px', backgroundColor: '#cbd5e1' }}></div>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <input type="file" accept=".csv, .xlsx" onChange={(e) => setVacFile(e.target.files[0])} style={{ padding: '4px', border: '1px solid #cbd5e1', borderRadius: '4px', width: '150px', backgroundColor: 'white', fontSize: '0.8rem' }} />
-                  <button onClick={handleVacUpload} disabled={isUploading} style={{ backgroundColor: '#0f172a', color: 'white', padding: '6px 12px', border: 'none', borderRadius: '4px', cursor: isUploading ? 'not-allowed' : 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}>
-                    {isUploading ? '...' : 'Update'}
-                  </button>
-                </div>
+              <div style={{ position: 'relative' }}>
+                <button
+                  onClick={() => setOpenActionMenu(openActionMenu === 'vac_student' ? null : 'vac_student')}
+                  style={{ backgroundColor: '#1e3a8a', color: 'white', border: 'none', borderRadius: '6px', padding: '8px 16px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  Action <span style={{ fontSize: '0.7rem' }}>▼</span>
+                </button>
+                {openActionMenu === 'vac_student' && (
+                  <div style={{ position: 'absolute', right: 0, top: '110%', backgroundColor: 'white', border: '1px solid #cbd5e1', borderRadius: '8px', boxShadow: '0 10px 25px rgba(0,0,0,0.12)', minWidth: '210px', zIndex: 60, overflow: 'hidden' }}>
+                    <button
+                      onClick={() => { setOpenActionMenu(null); setIsManualAdding(true); }}
+                      style={{ ...actionDropdownItemStyle, color: '#4f46e5' }}
+                    >
+                      Add Student Manually
+                    </button>
+                    <button
+                      onClick={() => { setOpenActionMenu(null); setShowVacUpdateModal(true); }}
+                      style={{ ...actionDropdownItemStyle, color: '#0f172a' }}
+                    >
+                      Update Record (CSV/Excel)
+                    </button>
+                    <button
+                      onClick={() => { setOpenActionMenu(null); exportCSV(students, "VAC_Student_Records_Complete"); }}
+                      style={{ ...actionDropdownItemStyle, color: '#15803d' }}
+                    >
+                      Export CSV
+                    </button>
+                    <button
+                      onClick={() => { setOpenActionMenu(null); exportPDF(students, "VAC_Student_Records_Complete"); }}
+                      style={{ ...actionDropdownItemStyle, color: '#dc2626', borderBottom: 'none' }}
+                    >
+                      Export PDF
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -471,6 +539,40 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
             </div>
         )}
 
+        {showVacUpdateModal && (
+            <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '16px' }}>
+                <div style={{ backgroundColor: 'white', padding: '24px', borderRadius: '8px', width: '100%', maxWidth: '420px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
+                    <h3 style={{ marginTop: 0, marginBottom: '12px', color: '#1e293b' }}>Update Student Records (CSV / Excel)</h3>
+                    <p style={{ color: '#64748b', fontSize: '0.88rem', marginBottom: '16px' }}>
+                        Upload a CSV or Excel file to add or update student whitelist records.
+                    </p>
+                    <input
+                        type="file"
+                        accept=".csv, .xlsx"
+                        onChange={(e) => setVacFile(e.target.files[0])}
+                        style={{ padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '100%', backgroundColor: 'white', marginBottom: '18px', boxSizing: 'border-box' }}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                        <button
+                            type="button"
+                            onClick={() => setShowVacUpdateModal(false)}
+                            style={{ padding: '8px 16px', backgroundColor: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#475569', fontWeight: 'bold' }}
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={async () => { await handleVacUpload(); setShowVacUpdateModal(false); }}
+                            disabled={isUploading}
+                            style={{ padding: '8px 18px', backgroundColor: '#0f172a', border: 'none', borderRadius: '6px', cursor: isUploading ? 'not-allowed' : 'pointer', color: 'white', fontWeight: 'bold' }}
+                        >
+                            {isUploading ? 'Updating...' : 'Update'}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        )}
+
       </div>
     );
   }
@@ -478,20 +580,57 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
   if (activeSubTab === 'master_table') {
     return (
       <div style={{ overflowX: 'auto', backgroundColor: 'white', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-        <div style={{ padding: '16px 24px', backgroundColor: '#eef2ff', borderBottom: '1px solid #c7d2fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+        <div style={{ padding: '16px 20px', backgroundColor: '#eef2ff', borderBottom: '1px solid #c7d2fe', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
              <div style={{ display: 'flex', flexDirection: 'column' }}>
                <span style={{ fontWeight: 'bold', color: '#1e3a8a', fontSize: '1.1rem' }}>Master Table - Final Results</span>
                <span style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '2px', fontWeight: '500' }}>Total Students: {masterData.length} | Showing: {filteredStudents.length}</span>
              </div>
              {renderFilterAndSearch()}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-            {renderExportButtons("Master_Table_Complete_Results", masterData)}
-            <div style={{ width: '1px', height: '24px', backgroundColor: '#cbd5e1' }}></div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <input type="number" placeholder="Cut-off %" value={cutoffScore} onChange={(e) => setCutoffScore(e.target.value)} style={{ padding: '6px', border: '1px solid #cbd5e1', borderRadius: '4px', width: '90px' }} />
-                <button onClick={() => setAppliedCutoff(Number(cutoffScore))} style={{ backgroundColor: '#1e3a8a', color: 'white', border: 'none', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}>Apply Cut-off</button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <input type="number" placeholder="Cut-off" value={cutoffScore} onChange={(e) => setCutoffScore(e.target.value)} style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', width: '90px', backgroundColor: 'white' }} />
+            <div style={{ position: 'relative' }}>
+              <button
+                onClick={() => setOpenActionMenu(openActionMenu === 'master_table' ? null : 'master_table')}
+                style={{ backgroundColor: '#1e3a8a', color: 'white', border: 'none', borderRadius: '6px', padding: '8px 16px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                Action <span style={{ fontSize: '0.7rem' }}>▼</span>
+              </button>
+              {openActionMenu === 'master_table' && (
+                <div style={{ position: 'absolute', right: 0, top: '110%', backgroundColor: 'white', border: '1px solid #cbd5e1', borderRadius: '8px', boxShadow: '0 10px 25px rgba(0,0,0,0.12)', minWidth: '210px', zIndex: 60, overflow: 'hidden' }}>
+                  <button
+                    onClick={() => { setOpenActionMenu(null); setAppliedCutoff(Number(cutoffScore)); }}
+                    style={{ ...actionDropdownItemStyle, color: '#1e3a8a' }}
+                  >
+                    Apply Cut-off
+                  </button>
+                  {finalResultsPublished ? (
+                    <div style={{ ...actionDropdownItemStyle, color: '#166534', backgroundColor: '#dcfce7', cursor: 'default' }}>
+                      Final Results Published
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => { setOpenActionMenu(null); handlePublishFinalResults(); }}
+                      style={{ ...actionDropdownItemStyle, color: '#15803d', fontWeight: '700' }}
+                    >
+                      Publish Final Results
+                    </button>
+                  )}
+                  <button
+                    onClick={() => { setOpenActionMenu(null); exportCSV(masterData, "Master_Table_Complete_Results"); }}
+                    style={{ ...actionDropdownItemStyle, color: '#15803d' }}
+                  >
+                    Export CSV
+                  </button>
+                  <button
+                    onClick={() => { setOpenActionMenu(null); exportPDF(masterData, "Master_Table_Complete_Results"); }}
+                    style={{ ...actionDropdownItemStyle, color: '#dc2626', borderBottom: 'none' }}
+                  >
+                    Export PDF
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -555,6 +694,20 @@ const RecordSection = ({ students, fetchStudents, activeSubTab }) => {
   }
 
   return null;
+};
+
+const actionDropdownItemStyle = {
+  display: 'block',
+  width: '100%',
+  textAlign: 'left',
+  padding: '10px 16px',
+  backgroundColor: 'white',
+  border: 'none',
+  borderBottom: '1px solid #f1f5f9',
+  color: '#1e293b',
+  fontSize: '0.88rem',
+  fontWeight: '600',
+  cursor: 'pointer'
 };
 
 export default RecordSection;

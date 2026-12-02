@@ -16,7 +16,8 @@ const vacStudentSchema = new mongoose.Schema({
   guardianContact: { type: String, default: null },
   dob: { type: Date, default: null },
   
-  isOnboarded: { type: Boolean, default: false }
+  isOnboarded: { type: Boolean, default: false },
+  hasSeenFinalResultPopup: { type: Boolean, default: false }
 }, { timestamps: true });
 
 module.exports = mongoose.model('VacStudent', vacStudentSchema);

@@ -20,4 +20,5 @@ router.delete('/questions/:id', testManagementController.deleteQuestion);
 router.get('/live-data', testManagementController.getLiveTableData);
 router.post('/live-data', testManagementController.updateLiveTableData);
 router.post('/save-draft', testManagementController.saveDraft);
+router.post('/publish-final-results', testManagementController.publishFinalResults);
 module.exports = router;

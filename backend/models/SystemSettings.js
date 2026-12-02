@@ -24,6 +24,10 @@ const systemSettingsSchema = new mongoose.Schema({
   timetableInstructor: { type: String, default: "CTO sir / ma'am" },
   timetableVenue: { type: String, default: 'NCC Department' },
 
+  // Final Result Publication (Master Table -> Student Final Score Card)
+  finalResultsPublished: { type: Boolean, default: false },
+  finalResultCutoff: { type: Number, default: 20 },
+
   // Cloudflare R2 Document URLs
   syllabusUrl: { type: String, default: null },
   notesUnit1: { type: String, default: null },

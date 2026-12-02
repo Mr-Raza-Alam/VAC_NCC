@@ -13,5 +13,6 @@ router.get('/dashboard-scores', studentController.getStudentDashboardScores);
 router.get('/questions/:testType', studentController.fetchQuestions);
 router.post('/submit-test/:testType', studentController.submitTest);
 router.get('/result-details/:testType', studentController.getTestResultDetails);
+router.post('/mark-final-popup-seen', studentController.markFinalPopupSeen);
 
 module.exports = router;
